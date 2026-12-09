@@ -1,0 +1,368 @@
+using System.Runtime.InteropServices;
+using System.Text;
+
+namespace Translator;
+
+internal sealed class TranslatorForm : Form
+{
+    private static readonly Color Background = Color.FromArgb(246, 248, 246);
+    private static readonly Color Ink = Color.FromArgb(24, 41, 46);
+    private static readonly Color Muted = Color.FromArgb(77, 98, 103);
+    private static readonly Color Border = Color.FromArgb(218, 228, 225);
+    private static readonly Color Teal = Color.FromArgb(0, 91, 83);
+    private static readonly Color Error = Color.FromArgb(155, 45, 40);
+    private static readonly Language[] Languages =
+    [
+        new("English", "en"), new("French", "fr"), new("German", "de"), new("Italian", "it"),
+        new("Portuguese", "pt"), new("Spanish", "es"), new("Turkish", "tr")
+    ];
+
+    private readonly TranslationService service;
+    private readonly Font formFont = new("Segoe UI", 10);
+    private readonly Font editorFont = new("Segoe UI", 14);
+    private readonly ComboBox sourceLanguage = LanguagePicker("Source language", "tr");
+    private readonly ComboBox targetLanguage = LanguagePicker("Target language", "en");
+    private readonly TextBox sourceText = Editor("Source text");
+    private readonly TextBox resultText = Editor("Translated text", readOnly: true);
+    private readonly Label placeholder = new() { Text = "Enter text to translate", AutoSize = true, ForeColor = Muted };
+    private readonly Label byteCount = new() { AutoSize = true, ForeColor = Muted, Anchor = AnchorStyles.Left };
+    private readonly Label status = new() { Dock = DockStyle.Fill, AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft, ForeColor = Muted };
+    private readonly Button translate = ActionButton("Translate", primary: true);
+    private readonly Button clear = ActionButton("Clear");
+    private readonly Button copy = ActionButton("Copy");
+    private readonly TableLayoutPanel cards = new() { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 2, Margin = Padding.Empty };
+    private readonly Panel sourceCard;
+    private readonly Panel resultCard;
+    private CancellationTokenSource? request;
+    private bool retry;
+    private bool compact;
+
+    internal TranslatorForm(TranslationService service)
+    {
+        this.service = service;
+        Text = "Translator";
+        StartPosition = FormStartPosition.CenterScreen;
+        Font = formFont;
+        AutoScaleMode = AutoScaleMode.Dpi;
+        BackColor = Background;
+        ForeColor = Ink;
+        ClientSize = new Size(940, 540);
+        MinimumSize = new Size(510, 510);
+        sourceText.Font = resultText.Font = placeholder.Font = editorFont;
+
+        var sourceFooter = Footer(byteCount, clear, translate);
+        sourceCard = Card(sourceText, sourceFooter, placeholder);
+        sourceCard.Margin = new Padding(0, 0, 7, 0);
+        resultCard = Card(resultText, Footer(status, copy));
+        BuildLayout();
+        sourceText.TextChanged += (_, _) => InputChanged();
+        sourceText.Enter += (_, _) => UpdatePlaceholder();
+        sourceText.Leave += (_, _) => UpdatePlaceholder();
+        placeholder.Click += (_, _) => sourceText.Focus();
+        sourceLanguage.SelectedIndexChanged += (_, _) => InputChanged();
+        targetLanguage.SelectedIndexChanged += (_, _) => InputChanged();
+        translate.Click += async (_, _) => await TranslateAsync();
+        clear.Click += (_, _) => { sourceText.Clear(); sourceText.Focus(); };
+        copy.Click += (_, _) => CopyResult();
+        cards.SizeChanged += (_, _) => UpdateLayout();
+        UpdateLayout();
+        RefreshActions();
+    }
+
+    protected override void OnFormClosing(FormClosingEventArgs e)
+    {
+        base.OnFormClosing(e);
+        if (!e.Cancel) request?.Cancel();
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        base.Dispose(disposing);
+        if (disposing)
+        {
+            formFont.Dispose();
+            editorFont.Dispose();
+        }
+    }
+
+    private void BuildLayout()
+    {
+        var root = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 1,
+            RowCount = 2,
+            Padding = new Padding(26, 18, 26, 26)
+        };
+        root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 76));
+        root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+
+        var languages = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3, RowCount = 1, Margin = Padding.Empty };
+        languages.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+        languages.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 58));
+        languages.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+        languages.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        var swap = ActionButton("⇄");
+        swap.AccessibleName = "Swap languages";
+        swap.Font = editorFont;
+        swap.Anchor = AnchorStyles.None;
+        swap.AutoSize = false;
+        swap.MinimumSize = Size.Empty;
+        swap.Size = new Size(42, 34);
+        swap.Click += (_, _) => SwapLanguages();
+        languages.Controls.Add(PickerGroup("Source language", sourceLanguage), 0, 0);
+        languages.Controls.Add(swap, 1, 0);
+        languages.Controls.Add(PickerGroup("Target language", targetLanguage), 2, 0);
+
+        cards.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+        cards.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+        cards.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        cards.RowStyles.Add(new RowStyle(SizeType.Percent, 0));
+        cards.Controls.Add(sourceCard, 0, 0);
+        cards.Controls.Add(resultCard, 1, 0);
+        root.Controls.Add(languages, 0, 0);
+        root.Controls.Add(cards, 0, 1);
+        Controls.Add(root);
+    }
+
+    private void UpdateLayout()
+    {
+        bool stack = cards.ClientSize.Width < LogicalToDeviceUnits(640);
+        if (stack == compact) return;
+        compact = stack;
+        cards.SuspendLayout();
+        cards.ColumnStyles[0].Width = compact ? 100 : 50;
+        cards.ColumnStyles[1].Width = compact ? 0 : 50;
+        cards.RowStyles[0].Height = compact ? 50 : 100;
+        cards.RowStyles[1].Height = compact ? 50 : 0;
+        cards.SetCellPosition(resultCard, new TableLayoutPanelCellPosition(compact ? 0 : 1, compact ? 1 : 0));
+        sourceCard.Margin = compact ? new Padding(0, 0, 0, 7) : new Padding(0, 0, 7, 0);
+        resultCard.Margin = compact ? new Padding(0, 7, 0, 0) : new Padding(7, 0, 0, 0);
+        cards.ResumeLayout();
+    }
+
+    internal async Task TranslateAsync()
+    {
+        if (request is not null || !CanTranslate()) return;
+        using var pending = new CancellationTokenSource();
+        request = pending;
+        retry = false;
+        resultText.Clear();
+        ShowStatus("Translating…");
+        RefreshActions();
+        try
+        {
+            string result = await service.TranslateAsync(sourceText.Text, Selected(sourceLanguage).Code,
+                Selected(targetLanguage).Code, pending.Token);
+            if (!IsDisposed && !pending.IsCancellationRequested)
+            {
+                resultText.Text = result;
+                ShowStatus("");
+            }
+        }
+        catch (OperationCanceledException) when (pending.IsCancellationRequested) { }
+        catch (OperationCanceledException)
+        {
+            ShowFailure(pending, "The translation timed out. Try again.");
+        }
+        catch (HttpRequestException)
+        {
+            ShowFailure(pending, "Couldn't connect. Check your internet connection and try again.");
+        }
+        catch (TranslationException error)
+        {
+            ShowFailure(pending, error.Message);
+        }
+        finally
+        {
+            request = null;
+            if (!IsDisposed) RefreshActions();
+        }
+    }
+
+    private void InputChanged()
+    {
+        request?.Cancel();
+        retry = false;
+        resultText.Clear();
+        ShowStatus("");
+        UpdatePlaceholder();
+        RefreshActions();
+    }
+
+    private void SwapLanguages()
+    {
+        int previousSource = sourceLanguage.SelectedIndex;
+        sourceLanguage.SelectedIndex = targetLanguage.SelectedIndex;
+        targetLanguage.SelectedIndex = previousSource;
+    }
+
+    private void CopyResult()
+    {
+        if (resultText.TextLength == 0) return;
+        try
+        {
+            Clipboard.SetText(resultText.Text);
+            ShowStatus("Copied.");
+        }
+        catch (ExternalException)
+        {
+            ShowStatus("Couldn't access the clipboard. Try again.", error: true);
+        }
+    }
+
+    private void ShowFailure(CancellationTokenSource pending, string message)
+    {
+        if (IsDisposed || pending.IsCancellationRequested) return;
+        retry = true;
+        ShowStatus(message, error: true);
+    }
+
+    private void ShowStatus(string message, bool error = false)
+    {
+        status.Text = message;
+        status.ForeColor = error ? Error : Muted;
+    }
+
+    private void UpdatePlaceholder() => placeholder.Visible = sourceText.TextLength == 0 && !sourceText.Focused;
+
+    private bool CanTranslate() => !string.IsNullOrWhiteSpace(sourceText.Text)
+        && Encoding.UTF8.GetByteCount(sourceText.Text) <= TranslationService.MaxTextBytes
+        && Selected(sourceLanguage) != Selected(targetLanguage);
+
+    private void RefreshActions()
+    {
+        int bytes = Encoding.UTF8.GetByteCount(sourceText.Text);
+        byteCount.Text = $"{bytes} / {TranslationService.MaxTextBytes} bytes";
+        byteCount.ForeColor = bytes > TranslationService.MaxTextBytes ? Error : Muted;
+        translate.Enabled = request is null && CanTranslate();
+        translate.Text = request is not null && !request.IsCancellationRequested ? "Translating…" : retry ? "Retry" : "Translate";
+        copy.Enabled = resultText.TextLength > 0;
+        clear.Enabled = sourceText.TextLength > 0;
+
+        if (bytes > TranslationService.MaxTextBytes)
+            ShowStatus("Shorten the text to 500 bytes or fewer.", error: true);
+        else if (sourceText.TextLength > 0 && Selected(sourceLanguage) == Selected(targetLanguage))
+            ShowStatus("Choose two different languages.", error: true);
+    }
+
+    private static Language Selected(ComboBox picker) => (Language)picker.SelectedItem!;
+
+    private static ComboBox LanguagePicker(string name, string defaultCode)
+    {
+        var picker = new ComboBox
+        {
+            AccessibleName = name,
+            DropDownStyle = ComboBoxStyle.DropDownList,
+            FlatStyle = FlatStyle.Flat,
+            BackColor = Color.White,
+            Dock = DockStyle.Top,
+            Margin = Padding.Empty
+        };
+        picker.DrawItem += (_, e) =>
+        {
+            if (e.Index < 0) return;
+            bool selected = (e.State & DrawItemState.Selected) != 0;
+            using var background = new SolidBrush(selected ? Color.FromArgb(225, 240, 235) : Color.White);
+            e.Graphics.FillRectangle(background, e.Bounds);
+            var textBounds = Rectangle.Inflate(e.Bounds, -5, 0);
+            TextRenderer.DrawText(e.Graphics, picker.GetItemText(picker.Items[e.Index]), picker.Font,
+                textBounds, Ink, TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+            if ((e.State & DrawItemState.Focus) != 0)
+            {
+                using var outline = new Pen(Teal);
+                var bounds = e.Bounds;
+                bounds.Width--;
+                bounds.Height--;
+                e.Graphics.DrawRectangle(outline, bounds);
+            }
+        };
+        picker.Items.AddRange(Languages);
+        picker.SelectedItem = Languages.Single(language => language.Code == defaultCode);
+        return picker;
+    }
+
+    private static Control PickerGroup(string label, ComboBox picker)
+    {
+        var group = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2, Margin = Padding.Empty };
+        group.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        group.RowStyles.Add(new RowStyle(SizeType.Absolute, 27));
+        group.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        group.Controls.Add(new Label { Text = label, ForeColor = Muted, AutoSize = true, Margin = Padding.Empty }, 0, 0);
+        group.Controls.Add(picker, 0, 1);
+        return group;
+    }
+
+    private static Panel Card(TextBox editor, Control footer, Label? hint = null)
+    {
+        var outline = new Panel { Dock = DockStyle.Fill, BackColor = Border, Padding = new Padding(1), Margin = new Padding(7, 0, 0, 0) };
+        var panel = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2, BackColor = Color.White, Padding = new Padding(14) };
+        panel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        panel.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        panel.RowStyles.Add(new RowStyle(SizeType.Absolute, 48));
+        var area = new Panel { Dock = DockStyle.Fill, Margin = Padding.Empty };
+        area.Controls.Add(editor);
+        if (hint is not null)
+        {
+            area.Controls.Add(hint);
+            hint.BringToFront();
+        }
+        panel.Controls.Add(area, 0, 0);
+        panel.Controls.Add(footer, 0, 1);
+        outline.Controls.Add(panel);
+        return outline;
+    }
+
+    private static Control Footer(Control first, params Button[] actions)
+    {
+        var footer = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = actions.Length + 1, RowCount = 1, Margin = Padding.Empty };
+        footer.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        footer.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        footer.Controls.Add(first, 0, 0);
+        for (int index = 0; index < actions.Length; index++)
+        {
+            footer.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            footer.Controls.Add(actions[index], index + 1, 0);
+        }
+        return footer;
+    }
+
+    private static TextBox Editor(string name, bool readOnly = false) => new()
+    {
+        AccessibleName = name,
+        Multiline = true,
+        ReadOnly = readOnly,
+        BackColor = Color.White,
+        ForeColor = Ink,
+        BorderStyle = BorderStyle.None,
+        Dock = DockStyle.Fill,
+        Margin = Padding.Empty,
+        AcceptsReturn = !readOnly
+    };
+
+    private static Button ActionButton(string text, bool primary = false)
+    {
+        var button = new Button
+        {
+            Text = text,
+            AutoSize = true,
+            MinimumSize = new Size(62, 36),
+            Padding = new Padding(7, 0, 7, 0),
+            Anchor = AnchorStyles.Right,
+            FlatStyle = FlatStyle.Flat,
+            UseVisualStyleBackColor = false,
+            BackColor = primary ? Color.FromArgb(184, 220, 250) : Color.FromArgb(232, 243, 253),
+            ForeColor = Color.FromArgb(24, 59, 89)
+        };
+        button.FlatAppearance.BorderSize = 0;
+        button.FlatAppearance.MouseOverBackColor = primary ? Color.FromArgb(163, 207, 246) : Color.FromArgb(219, 236, 251);
+        button.FlatAppearance.MouseDownBackColor = primary ? Color.FromArgb(145, 194, 237) : Color.FromArgb(203, 226, 248);
+        return button;
+    }
+
+    private sealed record Language(string Name, string Code)
+    {
+        public override string ToString() => Name;
+    }
+}
