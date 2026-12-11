@@ -1,6 +1,6 @@
 # Translator
 
-Translator is a Windows Forms app that translates short texts between English, French, German, Italian, Portuguese, Spanish, and Turkish. Choose the source and target languages, enter text, and select **Translate**. You can swap the languages, clear the input, or copy the result.
+Translator is a Windows Forms app that translates short texts between English, French, German, Italian, Portuguese, Spanish, and Turkish. Choose the source and target languages and enter text. Translation starts automatically after a short typing pause. You can swap the languages, clear the input, or copy the result. If translation fails, select **Retry**.
 
 ## Run locally
 
