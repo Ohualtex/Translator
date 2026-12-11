@@ -27,7 +27,7 @@ internal sealed class TranslatorForm : Form
     private readonly Label placeholder = new() { Text = "Enter text to translate", AutoSize = true, ForeColor = Muted };
     private readonly Label byteCount = new() { AutoSize = true, ForeColor = Muted, Anchor = AnchorStyles.Left };
     private readonly Label status = new() { Dock = DockStyle.Fill, AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft, ForeColor = Muted };
-    private readonly Button translate = ActionButton("Translate", primary: true);
+    private readonly Button retryButton = ActionButton("Retry", primary: true);
     private readonly Button clear = ActionButton("Clear");
     private readonly Button copy = ActionButton("Copy");
     private readonly TableLayoutPanel cards = new() { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 2, Margin = Padding.Empty };
@@ -50,18 +50,19 @@ internal sealed class TranslatorForm : Form
         MinimumSize = new Size(510, 510);
         sourceText.Font = resultText.Font = placeholder.Font = editorFont;
 
-        var sourceFooter = Footer(byteCount, clear, translate);
+        retryButton.Visible = false;
+        var sourceFooter = Footer(byteCount, clear, retryButton);
         sourceCard = Card(sourceText, sourceFooter, placeholder);
         sourceCard.Margin = new Padding(0, 0, 7, 0);
         resultCard = Card(resultText, Footer(status, copy));
         BuildLayout();
-        sourceText.TextChanged += (_, _) => InputChanged();
+        sourceText.TextChanged += async (_, _) => await InputChangedAsync();
         sourceText.Enter += (_, _) => UpdatePlaceholder();
         sourceText.Leave += (_, _) => UpdatePlaceholder();
         placeholder.Click += (_, _) => sourceText.Focus();
-        sourceLanguage.SelectedIndexChanged += (_, _) => InputChanged();
-        targetLanguage.SelectedIndexChanged += (_, _) => InputChanged();
-        translate.Click += async (_, _) => await TranslateAsync();
+        sourceLanguage.SelectedIndexChanged += async (_, _) => await InputChangedAsync();
+        targetLanguage.SelectedIndexChanged += async (_, _) => await InputChangedAsync();
+        retryButton.Click += async (_, _) => await TranslateAsync(waitForTyping: false);
         clear.Click += (_, _) => { sourceText.Clear(); sourceText.Focus(); };
         copy.Click += (_, _) => CopyResult();
         cards.SizeChanged += (_, _) => UpdateLayout();
@@ -77,6 +78,7 @@ internal sealed class TranslatorForm : Form
 
     protected override void Dispose(bool disposing)
     {
+        if (disposing) request?.Cancel();
         base.Dispose(disposing);
         if (disposing)
         {
@@ -142,20 +144,27 @@ internal sealed class TranslatorForm : Form
         cards.ResumeLayout();
     }
 
-    internal async Task TranslateAsync()
+    internal async Task TranslateAsync(bool waitForTyping = true)
     {
         if (request is not null || !CanTranslate()) return;
         using var pending = new CancellationTokenSource();
         request = pending;
         retry = false;
-        resultText.Clear();
-        ShowStatus("Translating…");
         RefreshActions();
+
+        // Capture the input before waiting so a later edit cannot alter this request.
+        string text = sourceText.Text;
+        string source = Selected(sourceLanguage).Code;
+        string target = Selected(targetLanguage).Code;
         try
         {
-            string result = await service.TranslateAsync(sourceText.Text, Selected(sourceLanguage).Code,
-                Selected(targetLanguage).Code, pending.Token);
-            if (!IsDisposed && !pending.IsCancellationRequested)
+            if (waitForTyping)
+                await Task.Delay(700, pending.Token);
+
+            pending.Token.ThrowIfCancellationRequested();
+            ShowStatus("Translating…");
+            string result = await service.TranslateAsync(text, source, target, pending.Token);
+            if (IsCurrentRequest(pending))
             {
                 resultText.Text = result;
                 ShowStatus("");
@@ -176,20 +185,30 @@ internal sealed class TranslatorForm : Form
         }
         finally
         {
-            request = null;
-            if (!IsDisposed) RefreshActions();
+            // An earlier request may finish after a newer one has started.
+            if (ReferenceEquals(request, pending))
+            {
+                request = null;
+                if (!IsDisposed && !Disposing) RefreshActions();
+            }
         }
     }
 
-    private void InputChanged()
+    private async Task InputChangedAsync()
     {
-        request?.Cancel();
+        var previous = request;
+        request = null;
+        previous?.Cancel();
         retry = false;
         resultText.Clear();
         ShowStatus("");
         UpdatePlaceholder();
         RefreshActions();
+        await TranslateAsync();
     }
+
+    private bool IsCurrentRequest(CancellationTokenSource pending) =>
+        !IsDisposed && !Disposing && ReferenceEquals(request, pending) && !pending.IsCancellationRequested;
 
     private void SwapLanguages()
     {
@@ -214,7 +233,7 @@ internal sealed class TranslatorForm : Form
 
     private void ShowFailure(CancellationTokenSource pending, string message)
     {
-        if (IsDisposed || pending.IsCancellationRequested) return;
+        if (!IsCurrentRequest(pending)) return;
         retry = true;
         ShowStatus(message, error: true);
     }
@@ -236,8 +255,8 @@ internal sealed class TranslatorForm : Form
         int bytes = Encoding.UTF8.GetByteCount(sourceText.Text);
         byteCount.Text = $"{bytes} / {TranslationService.MaxTextBytes} bytes";
         byteCount.ForeColor = bytes > TranslationService.MaxTextBytes ? Error : Muted;
-        translate.Enabled = request is null && CanTranslate();
-        translate.Text = request is not null && !request.IsCancellationRequested ? "Translating…" : retry ? "Retry" : "Translate";
+        retryButton.Visible = retry;
+        retryButton.Enabled = request is null && CanTranslate();
         copy.Enabled = resultText.TextLength > 0;
         clear.Enabled = sourceText.TextLength > 0;
 
