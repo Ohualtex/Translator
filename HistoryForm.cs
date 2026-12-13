@@ -24,7 +24,10 @@ internal sealed class HistoryForm : Form
         TextAlign = ContentAlignment.MiddleLeft
     };
     private readonly BindingList<TranslationHistoryEntry> history;
-    private readonly Func<string?>? getStorageWarning;
+    private readonly Func<int, bool> tryDelete;
+    private readonly Func<bool> tryClear;
+    private readonly Func<string?> getStorageWarning;
+    private readonly bool sessionOnly;
     private readonly Label storageWarning = new()
     {
         AutoSize = true,
@@ -37,10 +40,14 @@ internal sealed class HistoryForm : Form
     private readonly Button clearHistory = TranslatorForm.ActionButton("Clear history");
     private readonly ToolTip actionTips = new();
 
-    internal HistoryForm(BindingList<TranslationHistoryEntry> history, Func<string?>? getStorageWarning = null)
+    internal HistoryForm(BindingList<TranslationHistoryEntry> history, Func<int, bool> tryDelete,
+        Func<bool> tryClear, Func<string?> getStorageWarning, bool sessionOnly = false)
     {
         this.history = history;
+        this.tryDelete = tryDelete;
+        this.tryClear = tryClear;
         this.getStorageWarning = getStorageWarning;
+        this.sessionOnly = sessionOnly;
         Text = "Translation history";
         StartPosition = FormStartPosition.CenterParent;
         AutoScaleMode = AutoScaleMode.Dpi;
@@ -108,7 +115,7 @@ internal sealed class HistoryForm : Form
         delete.Click += (_, _) => DeleteEntry();
         clearHistory.Click += (_, _) => ClearHistory();
         actionTips.SetToolTip(delete, "Delete selected translation");
-        actionTips.SetToolTip(clearHistory, "Clear all saved translations");
+        actionTips.SetToolTip(clearHistory, sessionOnly ? "Clear session translations" : "Clear all saved translations");
         AcceptButton = open;
         entries.DataSource = history;
         history.ListChanged += HistoryChanged;
@@ -137,7 +144,7 @@ internal sealed class HistoryForm : Form
         translation.Text = entry?.Translation ?? "";
         open.Enabled = delete.Enabled = entry is not null;
         clearHistory.Enabled = history.Count > 0;
-        storageWarning.Text = getStorageWarning?.Invoke() ?? "";
+        storageWarning.Text = getStorageWarning() ?? "";
         storageWarning.Visible = storageWarning.Text.Length > 0;
         var inactive = Color.FromArgb(241, 245, 247);
         var normal = Color.FromArgb(232, 243, 253);
@@ -151,18 +158,17 @@ internal sealed class HistoryForm : Form
         int index = entries.SelectedIndex;
         if (index < 0 || index >= history.Count) return;
 
-        // Select the nearest remaining record after removing exactly one entry.
-        history.RemoveAt(index);
-        entries.SelectedIndex = Math.Min(index, history.Count - 1);
+        // Preserve the current selection when the deletion could not be saved.
+        if (tryDelete(index)) entries.SelectedIndex = Math.Min(index, history.Count - 1);
         UpdatePreview();
     }
 
     private void ClearHistory()
     {
         if (history.Count == 0) return;
-        using var confirmation = new ClearHistoryDialog { Font = Font, Icon = Icon };
+        using var confirmation = new ClearHistoryDialog(sessionOnly) { Font = Font, Icon = Icon };
         if (confirmation.ShowDialog(this) != DialogResult.OK) return;
-        history.Clear();
+        tryClear();
         UpdatePreview();
     }
 

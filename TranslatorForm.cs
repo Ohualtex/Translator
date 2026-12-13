@@ -44,6 +44,7 @@ internal sealed class TranslatorForm : Form
     private bool restoringHistory;
     private bool compact;
     private bool historyLoaded;
+    private bool applyingHistoryEdit;
     private string? historyWarning;
 
     internal TranslatorForm(TranslationService service, HistoryStore historyStore)
@@ -255,7 +256,7 @@ internal sealed class TranslatorForm : Form
     private void PersistHistory(object? sender, ListChangedEventArgs e)
     {
         // Never replace a history file that could not be read on startup.
-        if (!historyLoaded) return;
+        if (!historyLoaded || applyingHistoryEdit) return;
         try
         {
             historyStore.Save(history);
@@ -276,9 +277,46 @@ internal sealed class TranslatorForm : Form
         if (message is not null || status.Text == previous) ShowStatus("");
     }
 
+    private bool TryDeleteHistoryEntry(int index)
+    {
+        if (index < 0 || index >= history.Count) return false;
+        var remaining = history.Where((_, position) => position != index).ToList();
+        return TryApplyHistoryEdit(remaining, () => history.RemoveAt(index));
+    }
+
+    private bool TryClearHistory()
+    {
+        if (history.Count == 0) return false;
+        return TryApplyHistoryEdit([], history.Clear);
+    }
+
+    private bool TryApplyHistoryEdit(IReadOnlyList<TranslationHistoryEntry> remaining, Action apply)
+    {
+        // Destructive changes are visible only after the saved list has been replaced successfully.
+        // If the saved file was unreadable at startup, this list contains session-only records.
+        if (historyLoaded)
+        {
+            try
+            {
+                historyStore.Save(remaining);
+                if (historyWarning is not null) SetHistoryWarning(null);
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                SetHistoryWarning("Couldn't delete saved history. No translations were deleted.");
+                return false;
+            }
+        }
+
+        applyingHistoryEdit = true;
+        try { apply(); }
+        finally { applyingHistoryEdit = false; }
+        return true;
+    }
+
     private void OpenHistory()
     {
-        using var dialog = new HistoryForm(history, () => historyWarning) { Font = formFont, Icon = Icon };
+        using var dialog = new HistoryForm(history, TryDeleteHistoryEntry, TryClearHistory, () => historyWarning, sessionOnly: !historyLoaded) { Font = formFont, Icon = Icon };
         if (dialog.ShowDialog(this) == DialogResult.OK && dialog.SelectedEntry is { } entry)
             RestoreHistory(entry);
     }

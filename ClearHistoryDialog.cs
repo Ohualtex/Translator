@@ -2,7 +2,7 @@ namespace Translator;
 
 internal sealed class ClearHistoryDialog : Form
 {
-    internal ClearHistoryDialog()
+    internal ClearHistoryDialog(bool sessionOnly)
     {
         Text = "Clear history";
         StartPosition = FormStartPosition.CenterParent;
@@ -16,7 +16,9 @@ internal sealed class ClearHistoryDialog : Form
 
         var message = new Label
         {
-            Text = "Clear all saved translations? This cannot be undone.",
+            Text = sessionOnly
+                ? "Clear this session's translations? Unreadable saved history will not be changed."
+                : "Clear all saved translations? This cannot be undone.",
             Dock = DockStyle.Fill,
             TextAlign = ContentAlignment.MiddleLeft,
             Margin = Padding.Empty
