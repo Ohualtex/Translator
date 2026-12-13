@@ -7,6 +7,8 @@ internal static class Program
     {
         ApplicationConfiguration.Initialize();
         using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
-        Application.Run(new TranslatorForm(new TranslationService(client)));
+        using Stream iconStream = typeof(Program).Assembly.GetManifestResourceStream("Translator.AppIcon")!;
+        using var icon = new Icon(iconStream);
+        Application.Run(new TranslatorForm(new TranslationService(client)) { Icon = icon });
     }
 }
