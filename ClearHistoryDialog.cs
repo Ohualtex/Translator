@@ -16,7 +16,7 @@ internal sealed class ClearHistoryDialog : Form
 
         var message = new Label
         {
-            Text = "Clear all translations from this session? This cannot be undone.",
+            Text = "Clear all saved translations? This cannot be undone.",
             Dock = DockStyle.Fill,
             TextAlign = ContentAlignment.MiddleLeft,
             Margin = Padding.Empty

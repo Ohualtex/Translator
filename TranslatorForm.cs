@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Text.Json;
 
 namespace Translator;
 
@@ -19,6 +20,7 @@ internal sealed class TranslatorForm : Form
     ];
 
     private readonly TranslationService service;
+    private readonly HistoryStore historyStore;
     private readonly Font formFont = new("Segoe UI", 10);
     private readonly Font editorFont = new("Segoe UI", 14);
     private readonly ComboBox sourceLanguage = LanguagePicker("Source language", "tr");
@@ -41,10 +43,13 @@ internal sealed class TranslatorForm : Form
     private bool retry;
     private bool restoringHistory;
     private bool compact;
+    private bool historyLoaded;
+    private string? historyWarning;
 
-    internal TranslatorForm(TranslationService service)
+    internal TranslatorForm(TranslationService service, HistoryStore historyStore)
     {
         this.service = service;
+        this.historyStore = historyStore;
         Text = "Translator";
         StartPosition = FormStartPosition.CenterScreen;
         Font = formFont;
@@ -78,6 +83,8 @@ internal sealed class TranslatorForm : Form
         cards.SizeChanged += (_, _) => UpdateLayout();
         UpdateLayout();
         RefreshActions();
+        LoadHistory();
+        history.ListChanged += PersistHistory;
     }
 
     protected override void OnFormClosing(FormClosingEventArgs e)
@@ -88,7 +95,11 @@ internal sealed class TranslatorForm : Form
 
     protected override void Dispose(bool disposing)
     {
-        if (disposing) request?.Cancel();
+        if (disposing)
+        {
+            request?.Cancel();
+            history.ListChanged -= PersistHistory;
+        }
         base.Dispose(disposing);
         if (disposing)
         {
@@ -228,9 +239,46 @@ internal sealed class TranslatorForm : Form
         previous?.Cancel();
     }
 
+    private void LoadHistory()
+    {
+        try
+        {
+            foreach (var entry in historyStore.Load(Languages)) history.Add(entry);
+            historyLoaded = true;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or InvalidDataException)
+        {
+            SetHistoryWarning("Couldn't load saved history. Changes will stay in this session.");
+        }
+    }
+
+    private void PersistHistory(object? sender, ListChangedEventArgs e)
+    {
+        // Never replace a history file that could not be read on startup.
+        if (!historyLoaded) return;
+        try
+        {
+            historyStore.Save(history);
+            if (historyWarning is not null) SetHistoryWarning(null);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            SetHistoryWarning("Couldn't save history. Changes may not be kept.");
+        }
+    }
+
+    private void SetHistoryWarning(string? message)
+    {
+        string? previous = historyWarning;
+        historyWarning = message;
+        actionTips.SetToolTip(historyButton, message ?? "Translation history");
+        actionTips.SetToolTip(status, message ?? "");
+        if (message is not null || status.Text == previous) ShowStatus("");
+    }
+
     private void OpenHistory()
     {
-        using var dialog = new HistoryForm(history) { Font = formFont, Icon = Icon };
+        using var dialog = new HistoryForm(history, () => historyWarning) { Font = formFont, Icon = Icon };
         if (dialog.ShowDialog(this) == DialogResult.OK && dialog.SelectedEntry is { } entry)
             RestoreHistory(entry);
     }
@@ -290,6 +338,11 @@ internal sealed class TranslatorForm : Form
 
     private void ShowStatus(string message, bool error = false)
     {
+        if (message.Length == 0 && historyWarning is not null)
+        {
+            message = historyWarning;
+            error = true;
+        }
         status.Text = message;
         status.ForeColor = error ? Error : Muted;
     }
