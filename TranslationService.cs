@@ -40,10 +40,14 @@ internal sealed class TranslationService(HttpClient client)
 
         if (result is { QuotaFinished: true } or { Status: 429 })
             throw new TranslationException("MyMemory's usage limit was reached. Try again later.");
-        if (result is not { Status: 200, Data.Text: string translated } || string.IsNullOrWhiteSpace(translated))
+        // Validate the decoded result too: encoded whitespace is not a successful translation.
+        string? translated = result is { Status: 200, Data.Text: string responseText }
+            ? WebUtility.HtmlDecode(responseText)
+            : null;
+        if (string.IsNullOrWhiteSpace(translated))
             throw new TranslationException("MyMemory couldn't translate this text. Try again or choose another language pair.");
 
-        return WebUtility.HtmlDecode(translated);
+        return translated;
     }
 
     private sealed record TranslationResponse(
