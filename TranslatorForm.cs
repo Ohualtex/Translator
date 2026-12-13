@@ -11,7 +11,6 @@ internal sealed class TranslatorForm : Form
     internal static readonly Color Ink = Color.FromArgb(24, 41, 46);
     internal static readonly Color Muted = Color.FromArgb(77, 98, 103);
     internal static readonly Color Border = Color.FromArgb(218, 228, 225);
-    private static readonly Color Teal = Color.FromArgb(0, 91, 83);
     private static readonly Color Error = Color.FromArgb(155, 45, 40);
     private static readonly Language[] Languages =
     [
@@ -415,28 +414,32 @@ internal sealed class TranslatorForm : Form
         {
             AccessibleName = name,
             DropDownStyle = ComboBoxStyle.DropDownList,
+            DrawMode = DrawMode.OwnerDrawFixed,
+            ItemHeight = 24,
             FlatStyle = FlatStyle.Flat,
             BackColor = Color.White,
             Anchor = AnchorStyles.Left | AnchorStyles.Right,
             Margin = Padding.Empty
         };
+        picker.FontChanged += (_, _) => picker.ItemHeight = Math.Max(
+            picker.LogicalToDeviceUnits(24), picker.Font.Height + picker.LogicalToDeviceUnits(8));
         picker.DrawItem += (_, e) =>
         {
-            if (e.Index < 0) return;
+            // A closed selector retains its neutral surface; the list highlights its selected item.
+            bool edit = (e.State & DrawItemState.ComboBoxEdit) != 0;
             bool selected = (e.State & DrawItemState.Selected) != 0;
-            using var background = new SolidBrush(selected ? Color.FromArgb(225, 240, 235) : Color.White);
+            bool keyboardFocus = (e.State & (DrawItemState.Focus | DrawItemState.NoFocusRect)) == DrawItemState.Focus;
+            bool highlight = edit ? keyboardFocus : selected;
+            using var background = new SolidBrush(highlight ? Color.FromArgb(232, 243, 253) : Color.White);
             e.Graphics.FillRectangle(background, e.Bounds);
-            var textBounds = Rectangle.Inflate(e.Bounds, -5, 0);
+            if (e.Index < 0 || e.Index >= picker.Items.Count) return;
+
+            int inset = picker.LogicalToDeviceUnits(5);
+            var textBounds = Rectangle.Inflate(e.Bounds, -inset, 0);
+            if (textBounds.Width <= 0 || textBounds.Height <= 0) return;
             TextRenderer.DrawText(e.Graphics, picker.GetItemText(picker.Items[e.Index]), picker.Font,
-                textBounds, Ink, TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
-            if ((e.State & DrawItemState.Focus) != 0)
-            {
-                using var outline = new Pen(Teal);
-                var bounds = e.Bounds;
-                bounds.Width--;
-                bounds.Height--;
-                e.Graphics.DrawRectangle(outline, bounds);
-            }
+                textBounds, Ink, TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis |
+                TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine);
         };
         picker.Items.AddRange(Languages);
         picker.SelectedItem = Languages.Single(language => language.Code == defaultCode);
