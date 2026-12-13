@@ -6,7 +6,8 @@ Translator is a Windows Forms app that translates short texts between English, F
 
 - Automatic translation after a 700 ms typing pause or a language change.
 - Pending requests are cancelled when the input changes so earlier responses cannot overwrite the latest translation.
-- Swap languages, clear the source text, and copy the result with compact action icons and tooltips.
+- Aligned language selectors with a centered swap icon, plus compact history, clear, and copy actions with tooltips.
+- Theme-consistent button focus, with keyboard navigation and focus dismissal when clicking empty space.
 - Session translation history with language pairs, timestamps, and full source and result previews.
 - Reopen a previous translation without sending another request. History stays in memory and is cleared when the app closes.
 - Side-by-side text panels in wide windows and stacked panels in compact windows.
