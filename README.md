@@ -6,10 +6,11 @@ Translator is a Windows Forms app that translates short texts between English, F
 
 - Automatic translation after a 700 ms typing pause or a language change.
 - Pending requests are cancelled when the input changes so earlier responses cannot overwrite the latest translation.
-- Aligned language selectors with a centered swap icon, plus compact history, clear, and copy actions with tooltips.
+- Theme-consistent language selectors with a centered swap icon, plus compact history, clear, and copy actions with tooltips.
 - Theme-consistent button focus, with keyboard navigation and focus dismissal when clicking empty space.
-- Session translation history with language pairs, timestamps, and full source and result previews.
-- Reopen a previous translation without sending another request. History stays in memory and is cleared when the app closes.
+- Persistent translation history with language pairs, timestamps, and full source and result previews.
+- Reopen previous translations without sending another request. Delete individual entries or clear all history with confirmation.
+- Single-instance operation and safe history updates that preserve records if a deletion cannot be saved.
 - Side-by-side text panels in wide windows and stacked panels in compact windows.
 - A retry action for translation errors and a visible UTF-8 byte counter.
 
@@ -20,6 +21,12 @@ Download the Windows x64 ZIP from the [latest release](https://github.com/Ohualt
 ## Run locally
 
 Install the .NET 10 SDK on Windows and run `dotnet run --project Translator.csproj --configuration Release` from the project directory.
+
+## Local history
+
+Successful translations are saved automatically in `%LOCALAPPDATA%\Translator\history.json` as plain JSON. The history is restored the next time the app starts. Use the history window to reopen or delete individual entries, or clear all saved translations.
+
+History is stored within the local Windows user profile. It is not synced to a cloud account. If the history file cannot be read, the app preserves it and uses session-only history with a warning.
 
 ## Translation provider
 
@@ -33,6 +40,6 @@ The screenshots show the current app using simulated translation responses and a
 
 ![Wide view with Turkish input and an English translation](docs/screenshots/translation.png)
 
-![Session translation history with a selected translation](docs/screenshots/history.png)
+![Saved translation history with preview and management actions](docs/screenshots/history.png)
 
 ![Compact view with a connection error and retry action](docs/screenshots/connection-error.png)
