@@ -23,10 +23,15 @@ internal sealed class HistoryForm : Form
         ForeColor = TranslatorForm.Muted,
         TextAlign = ContentAlignment.MiddleLeft
     };
+    private readonly BindingList<TranslationHistoryEntry> history;
     private readonly Button open = TranslatorForm.ActionButton("Open", primary: true);
+    private readonly Button delete = TranslatorForm.ActionButton("Delete selected translation", icon: ActionIcon.Clear);
+    private readonly Button clearHistory = TranslatorForm.ActionButton("Clear history");
+    private readonly ToolTip actionTips = new();
 
     internal HistoryForm(BindingList<TranslationHistoryEntry> history)
     {
+        this.history = history;
         Text = "Translation history";
         StartPosition = FormStartPosition.CenterParent;
         AutoScaleMode = AutoScaleMode.Dpi;
@@ -69,7 +74,18 @@ internal sealed class HistoryForm : Form
         listBorder.Controls.Add(entries);
         root.Controls.Add(listBorder, 0, 0);
         root.Controls.Add(preview, 1, 0);
-        root.Controls.Add(open, 1, 1);
+        var actions = new FlowLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            FlowDirection = FlowDirection.RightToLeft,
+            WrapContents = false,
+            Margin = Padding.Empty
+        };
+        actions.Controls.Add(open);
+        actions.Controls.Add(delete);
+        clearHistory.Anchor = AnchorStyles.Left;
+        root.Controls.Add(clearHistory, 0, 1);
+        root.Controls.Add(actions, 1, 1);
         Controls.Add(root);
         BackgroundFocus.Attach(this);
 
@@ -77,12 +93,29 @@ internal sealed class HistoryForm : Form
         entries.SelectedIndexChanged += (_, _) => UpdatePreview();
         entries.DoubleClick += (_, _) => OpenEntry();
         open.Click += (_, _) => OpenEntry();
+        delete.Click += (_, _) => DeleteEntry();
+        clearHistory.Click += (_, _) => ClearHistory();
+        actionTips.SetToolTip(delete, "Delete selected translation");
+        actionTips.SetToolTip(clearHistory, "Clear all session translations");
         AcceptButton = open;
         entries.DataSource = history;
+        history.ListChanged += HistoryChanged;
         UpdatePreview();
     }
 
     internal TranslationHistoryEntry? SelectedEntry => entries.SelectedItem as TranslationHistoryEntry;
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            history.ListChanged -= HistoryChanged;
+            actionTips.Dispose();
+        }
+        base.Dispose(disposing);
+    }
+
+    private void HistoryChanged(object? sender, ListChangedEventArgs e) => UpdatePreview();
 
     private void UpdatePreview()
     {
@@ -90,7 +123,33 @@ internal sealed class HistoryForm : Form
         details.Text = entry is null ? "No translations yet." : $"{entry.Source.Name} → {entry.Target.Name}";
         original.Text = entry?.Original ?? "";
         translation.Text = entry?.Translation ?? "";
-        open.Enabled = entry is not null;
+        open.Enabled = delete.Enabled = entry is not null;
+        clearHistory.Enabled = history.Count > 0;
+        var inactive = Color.FromArgb(241, 245, 247);
+        var normal = Color.FromArgb(232, 243, 253);
+        delete.BackColor = delete.Enabled ? normal : inactive;
+        clearHistory.BackColor = clearHistory.Enabled ? normal : inactive;
+        open.BackColor = open.Enabled ? Color.FromArgb(184, 220, 250) : inactive;
+    }
+
+    private void DeleteEntry()
+    {
+        int index = entries.SelectedIndex;
+        if (index < 0 || index >= history.Count) return;
+
+        // Select the nearest remaining record after removing exactly one entry.
+        history.RemoveAt(index);
+        entries.SelectedIndex = Math.Min(index, history.Count - 1);
+        UpdatePreview();
+    }
+
+    private void ClearHistory()
+    {
+        if (history.Count == 0) return;
+        using var confirmation = new ClearHistoryDialog { Font = Font, Icon = Icon };
+        if (confirmation.ShowDialog(this) != DialogResult.OK) return;
+        history.Clear();
+        UpdatePreview();
     }
 
     private void OpenEntry()
