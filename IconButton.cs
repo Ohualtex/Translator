@@ -6,10 +6,11 @@ internal enum ActionIcon
 {
     History,
     Clear,
-    Copy
+    Copy,
+    Swap
 }
 
-internal sealed class IconButton(ActionIcon icon) : Button
+internal sealed class IconButton(ActionIcon icon) : ThemedButton
 {
     protected override void OnPaint(PaintEventArgs e)
     {
@@ -45,6 +46,12 @@ internal sealed class IconButton(ActionIcon icon) : Button
                     graphics.DrawLines(pen, [new PointF(7, 7), new PointF(8, 20), new PointF(16, 20), new PointF(17, 7)]);
                     graphics.DrawLine(pen, 10.5f, 10, 10.8f, 17);
                     graphics.DrawLine(pen, 13.5f, 10, 13.2f, 17);
+                    break;
+                case ActionIcon.Swap:
+                    graphics.DrawLine(pen, 4, 8, 19, 8);
+                    graphics.DrawLines(pen, [new PointF(15, 4), new PointF(19, 8), new PointF(15, 12)]);
+                    graphics.DrawLine(pen, 20, 16, 5, 16);
+                    graphics.DrawLines(pen, [new PointF(9, 12), new PointF(5, 16), new PointF(9, 20)]);
                     break;
                 case ActionIcon.Copy:
                     graphics.DrawLines(pen, [new PointF(8, 4), new PointF(20, 4), new PointF(20, 16)]);

@@ -111,22 +111,23 @@ internal sealed class TranslatorForm : Form
         root.RowStyles.Add(new RowStyle(SizeType.Absolute, 76));
         root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
 
-        var languages = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3, RowCount = 1, Margin = Padding.Empty };
+        var languages = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3, RowCount = 3, Margin = Padding.Empty };
         languages.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
         languages.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 58));
         languages.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+        languages.RowStyles.Add(new RowStyle(SizeType.Absolute, 27));
+        languages.RowStyles.Add(new RowStyle(SizeType.Absolute, 36));
         languages.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        var swap = ActionButton("⇄");
-        swap.AccessibleName = "Swap languages";
-        swap.Font = editorFont;
+        var swap = ActionButton("Swap languages", icon: ActionIcon.Swap);
         swap.Anchor = AnchorStyles.None;
-        swap.AutoSize = false;
-        swap.MinimumSize = Size.Empty;
-        swap.Size = new Size(42, 34);
+        swap.Margin = Padding.Empty;
         swap.Click += (_, _) => SwapLanguages();
-        languages.Controls.Add(PickerGroup("Source language", sourceLanguage), 0, 0);
-        languages.Controls.Add(swap, 1, 0);
-        languages.Controls.Add(PickerGroup("Target language", targetLanguage), 2, 0);
+        actionTips.SetToolTip(swap, "Swap languages");
+        languages.Controls.Add(LanguageCaption("Source language"), 0, 0);
+        languages.Controls.Add(LanguageCaption("Target language"), 2, 0);
+        languages.Controls.Add(sourceLanguage, 0, 1);
+        languages.Controls.Add(swap, 1, 1);
+        languages.Controls.Add(targetLanguage, 2, 1);
 
         cards.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
         cards.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
@@ -324,7 +325,7 @@ internal sealed class TranslatorForm : Form
             DropDownStyle = ComboBoxStyle.DropDownList,
             FlatStyle = FlatStyle.Flat,
             BackColor = Color.White,
-            Dock = DockStyle.Top,
+            Anchor = AnchorStyles.Left | AnchorStyles.Right,
             Margin = Padding.Empty
         };
         picker.DrawItem += (_, e) =>
@@ -350,16 +351,13 @@ internal sealed class TranslatorForm : Form
         return picker;
     }
 
-    private static Control PickerGroup(string label, ComboBox picker)
+    private static Label LanguageCaption(string text) => new()
     {
-        var group = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2, Margin = Padding.Empty };
-        group.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        group.RowStyles.Add(new RowStyle(SizeType.Absolute, 27));
-        group.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        group.Controls.Add(new Label { Text = label, ForeColor = Muted, AutoSize = true, Margin = Padding.Empty }, 0, 0);
-        group.Controls.Add(picker, 0, 1);
-        return group;
-    }
+        Text = text,
+        ForeColor = Muted,
+        AutoSize = true,
+        Margin = Padding.Empty
+    };
 
     private static Panel Card(TextBox editor, Control footer, Label? hint = null)
     {
@@ -410,7 +408,7 @@ internal sealed class TranslatorForm : Form
 
     internal static Button ActionButton(string text, bool primary = false, ActionIcon? icon = null)
     {
-        Button button = icon is ActionIcon glyph ? new IconButton(glyph) : new Button();
+        Button button = icon is ActionIcon glyph ? new IconButton(glyph) : new ThemedButton();
         button.Text = icon is null ? text : "";
         button.AccessibleName = text;
         button.AutoSize = icon is null;
