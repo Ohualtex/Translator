@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Runtime.InteropServices;
 using System.Text;
 
@@ -5,10 +6,10 @@ namespace Translator;
 
 internal sealed class TranslatorForm : Form
 {
-    private static readonly Color Background = Color.FromArgb(246, 248, 246);
-    private static readonly Color Ink = Color.FromArgb(24, 41, 46);
-    private static readonly Color Muted = Color.FromArgb(77, 98, 103);
-    private static readonly Color Border = Color.FromArgb(218, 228, 225);
+    internal static readonly Color Background = Color.FromArgb(246, 248, 246);
+    internal static readonly Color Ink = Color.FromArgb(24, 41, 46);
+    internal static readonly Color Muted = Color.FromArgb(77, 98, 103);
+    internal static readonly Color Border = Color.FromArgb(218, 228, 225);
     private static readonly Color Teal = Color.FromArgb(0, 91, 83);
     private static readonly Color Error = Color.FromArgb(155, 45, 40);
     private static readonly Language[] Languages =
@@ -29,12 +30,15 @@ internal sealed class TranslatorForm : Form
     private readonly Label status = new() { Dock = DockStyle.Fill, AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft, ForeColor = Muted };
     private readonly Button retryButton = ActionButton("Retry", primary: true);
     private readonly Button clear = ActionButton("Clear");
+    private readonly Button historyButton = ActionButton("History");
+    private readonly BindingList<TranslationHistoryEntry> history = [];
     private readonly Button copy = ActionButton("Copy");
     private readonly TableLayoutPanel cards = new() { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 2, Margin = Padding.Empty };
     private readonly Panel sourceCard;
     private readonly Panel resultCard;
     private CancellationTokenSource? request;
     private bool retry;
+    private bool restoringHistory;
     private bool compact;
 
     internal TranslatorForm(TranslationService service)
@@ -65,6 +69,7 @@ internal sealed class TranslatorForm : Form
         retryButton.Click += async (_, _) => await TranslateAsync(waitForTyping: false);
         clear.Click += (_, _) => { sourceText.Clear(); sourceText.Focus(); };
         copy.Click += (_, _) => CopyResult();
+        historyButton.Click += (_, _) => OpenHistory();
         cards.SizeChanged += (_, _) => UpdateLayout();
         UpdateLayout();
         RefreshActions();
@@ -93,10 +98,11 @@ internal sealed class TranslatorForm : Form
         {
             Dock = DockStyle.Fill,
             ColumnCount = 1,
-            RowCount = 2,
+            RowCount = 3,
             Padding = new Padding(26, 18, 26, 26)
         };
         root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 44));
         root.RowStyles.Add(new RowStyle(SizeType.Absolute, 76));
         root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
 
@@ -123,8 +129,9 @@ internal sealed class TranslatorForm : Form
         cards.RowStyles.Add(new RowStyle(SizeType.Percent, 0));
         cards.Controls.Add(sourceCard, 0, 0);
         cards.Controls.Add(resultCard, 1, 0);
-        root.Controls.Add(languages, 0, 0);
-        root.Controls.Add(cards, 0, 1);
+        root.Controls.Add(historyButton, 0, 0);
+        root.Controls.Add(languages, 0, 1);
+        root.Controls.Add(cards, 0, 2);
         Controls.Add(root);
     }
 
@@ -154,8 +161,8 @@ internal sealed class TranslatorForm : Form
 
         // Capture the input before waiting so a later edit cannot alter this request.
         string text = sourceText.Text;
-        string source = Selected(sourceLanguage).Code;
-        string target = Selected(targetLanguage).Code;
+        Language source = Selected(sourceLanguage);
+        Language target = Selected(targetLanguage);
         try
         {
             if (waitForTyping)
@@ -163,11 +170,12 @@ internal sealed class TranslatorForm : Form
 
             pending.Token.ThrowIfCancellationRequested();
             ShowStatus("Translating…");
-            string result = await service.TranslateAsync(text, source, target, pending.Token);
+            string result = await service.TranslateAsync(text, source.Code, target.Code, pending.Token);
             if (IsCurrentRequest(pending))
             {
                 resultText.Text = result;
                 ShowStatus("");
+                history.Insert(0, new TranslationHistoryEntry(source, target, text, result, DateTimeOffset.Now));
             }
         }
         catch (OperationCanceledException) when (pending.IsCancellationRequested) { }
@@ -196,15 +204,50 @@ internal sealed class TranslatorForm : Form
 
     private async Task InputChangedAsync()
     {
-        var previous = request;
-        request = null;
-        previous?.Cancel();
+        if (restoringHistory || IsDisposed || Disposing) return;
+        CancelPendingRequest();
         retry = false;
         resultText.Clear();
         ShowStatus("");
         UpdatePlaceholder();
         RefreshActions();
         await TranslateAsync();
+    }
+
+    private void CancelPendingRequest()
+    {
+        var previous = request;
+        request = null;
+        previous?.Cancel();
+    }
+
+    private void OpenHistory()
+    {
+        using var dialog = new HistoryForm(history) { Font = formFont, Icon = Icon };
+        if (dialog.ShowDialog(this) == DialogResult.OK && dialog.SelectedEntry is { } entry)
+            RestoreHistory(entry);
+    }
+
+    internal void RestoreHistory(TranslationHistoryEntry entry)
+    {
+        CancelPendingRequest();
+        retry = false;
+        // Loading a previous result should not schedule a new automatic translation.
+        restoringHistory = true;
+        try
+        {
+            sourceLanguage.SelectedItem = entry.Source;
+            targetLanguage.SelectedItem = entry.Target;
+            sourceText.Text = entry.Original;
+            resultText.Text = entry.Translation;
+        }
+        finally
+        {
+            restoringHistory = false;
+        }
+        ShowStatus("");
+        UpdatePlaceholder();
+        RefreshActions();
     }
 
     private bool IsCurrentRequest(CancellationTokenSource pending) =>
@@ -347,7 +390,7 @@ internal sealed class TranslatorForm : Form
         return footer;
     }
 
-    private static TextBox Editor(string name, bool readOnly = false) => new()
+    internal static TextBox Editor(string name, bool readOnly = false) => new()
     {
         AccessibleName = name,
         Multiline = true,
@@ -360,7 +403,7 @@ internal sealed class TranslatorForm : Form
         AcceptsReturn = !readOnly
     };
 
-    private static Button ActionButton(string text, bool primary = false)
+    internal static Button ActionButton(string text, bool primary = false)
     {
         var button = new Button
         {
@@ -380,8 +423,4 @@ internal sealed class TranslatorForm : Form
         return button;
     }
 
-    private sealed record Language(string Name, string Code)
-    {
-        public override string ToString() => Name;
-    }
 }
