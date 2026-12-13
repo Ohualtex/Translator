@@ -6,9 +6,15 @@ Translator is a Windows Forms app that translates short texts between English, F
 
 - Automatic translation after a 700 ms typing pause or a language change.
 - Pending requests are cancelled when the input changes so earlier responses cannot overwrite the latest translation.
-- Swap languages, clear the source text, and copy the result.
+- Swap languages, clear the source text, and copy the result with compact action icons and tooltips.
+- Session translation history with language pairs, timestamps, and full source and result previews.
+- Reopen a previous translation without sending another request. History stays in memory and is cleared when the app closes.
 - Side-by-side text panels in wide windows and stacked panels in compact windows.
 - A retry action for translation errors and a visible UTF-8 byte counter.
+
+## Download
+
+Download the Windows x64 ZIP from the [latest release](https://github.com/Ohualtex/Translator/releases/latest), extract it, and run `Translator.exe`. The self-contained package does not require a separate .NET runtime installation.
 
 ## Run locally
 
@@ -22,8 +28,10 @@ The Windows Forms UI calls a separate translation service. The service sends req
 
 ## Screenshots
 
-The screenshots show the current app with its new icon, using a simulated translation response and a simulated connection failure.
+The screenshots show the current app using simulated translation responses and a simulated connection failure.
 
 ![Wide view with Turkish input and an English translation](docs/screenshots/translation.png)
+
+![Session translation history with a selected translation](docs/screenshots/history.png)
 
 ![Compact view with a connection error and retry action](docs/screenshots/connection-error.png)
