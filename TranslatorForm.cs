@@ -29,10 +29,11 @@ internal sealed class TranslatorForm : Form
     private readonly Label byteCount = new() { AutoSize = true, ForeColor = Muted, Anchor = AnchorStyles.Left };
     private readonly Label status = new() { Dock = DockStyle.Fill, AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft, ForeColor = Muted };
     private readonly Button retryButton = ActionButton("Retry", primary: true);
-    private readonly Button clear = ActionButton("Clear");
-    private readonly Button historyButton = ActionButton("History");
+    private readonly Button clear = ActionButton("Clear", icon: ActionIcon.Clear);
+    private readonly Button historyButton = ActionButton("History", icon: ActionIcon.History);
     private readonly BindingList<TranslationHistoryEntry> history = [];
-    private readonly Button copy = ActionButton("Copy");
+    private readonly Button copy = ActionButton("Copy", icon: ActionIcon.Copy);
+    private readonly ToolTip actionTips = new();
     private readonly TableLayoutPanel cards = new() { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 2, Margin = Padding.Empty };
     private readonly Panel sourceCard;
     private readonly Panel resultCard;
@@ -70,6 +71,9 @@ internal sealed class TranslatorForm : Form
         clear.Click += (_, _) => { sourceText.Clear(); sourceText.Focus(); };
         copy.Click += (_, _) => CopyResult();
         historyButton.Click += (_, _) => OpenHistory();
+        actionTips.SetToolTip(historyButton, "Translation history");
+        actionTips.SetToolTip(clear, "Clear text");
+        actionTips.SetToolTip(copy, "Copy translation");
         cards.SizeChanged += (_, _) => UpdateLayout();
         UpdateLayout();
         RefreshActions();
@@ -87,6 +91,7 @@ internal sealed class TranslatorForm : Form
         base.Dispose(disposing);
         if (disposing)
         {
+            actionTips.Dispose();
             formFont.Dispose();
             editorFont.Dispose();
         }
@@ -403,20 +408,21 @@ internal sealed class TranslatorForm : Form
         AcceptsReturn = !readOnly
     };
 
-    internal static Button ActionButton(string text, bool primary = false)
+    internal static Button ActionButton(string text, bool primary = false, ActionIcon? icon = null)
     {
-        var button = new Button
-        {
-            Text = text,
-            AutoSize = true,
-            MinimumSize = new Size(62, 36),
-            Padding = new Padding(7, 0, 7, 0),
-            Anchor = AnchorStyles.Right,
-            FlatStyle = FlatStyle.Flat,
-            UseVisualStyleBackColor = false,
-            BackColor = primary ? Color.FromArgb(184, 220, 250) : Color.FromArgb(232, 243, 253),
-            ForeColor = Color.FromArgb(24, 59, 89)
-        };
+        Button button = icon is ActionIcon glyph ? new IconButton(glyph) : new Button();
+        button.Text = icon is null ? text : "";
+        button.AccessibleName = text;
+        button.AutoSize = icon is null;
+        button.MinimumSize = new Size(icon is null ? 62 : 42, 36);
+        button.Size = button.MinimumSize;
+        button.Padding = icon is null ? new Padding(7, 0, 7, 0) : Padding.Empty;
+        button.Anchor = AnchorStyles.Right;
+        button.FlatStyle = FlatStyle.Flat;
+        button.UseVisualStyleBackColor = false;
+        button.BackColor = primary ? Color.FromArgb(184, 220, 250) : Color.FromArgb(232, 243, 253);
+        button.ForeColor = Color.FromArgb(24, 59, 89);
+
         button.FlatAppearance.BorderSize = 0;
         button.FlatAppearance.MouseOverBackColor = primary ? Color.FromArgb(163, 207, 246) : Color.FromArgb(219, 236, 251);
         button.FlatAppearance.MouseDownBackColor = primary ? Color.FromArgb(145, 194, 237) : Color.FromArgb(203, 226, 248);
