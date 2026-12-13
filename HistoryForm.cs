@@ -71,6 +71,7 @@ internal sealed class HistoryForm : Form
         root.Controls.Add(preview, 1, 0);
         root.Controls.Add(open, 1, 1);
         Controls.Add(root);
+        BackgroundFocus.Attach(this);
 
         entries.DrawItem += DrawEntry;
         entries.SelectedIndexChanged += (_, _) => UpdatePreview();

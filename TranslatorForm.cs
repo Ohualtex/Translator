@@ -61,9 +61,10 @@ internal sealed class TranslatorForm : Form
         sourceCard.Margin = new Padding(0, 0, 7, 0);
         resultCard = Card(resultText, Footer(status, copy));
         BuildLayout();
+        BackgroundFocus.Attach(this, placeholder);
         sourceText.TextChanged += async (_, _) => await InputChangedAsync();
-        sourceText.Enter += (_, _) => UpdatePlaceholder();
-        sourceText.Leave += (_, _) => UpdatePlaceholder();
+        sourceText.GotFocus += (_, _) => UpdatePlaceholder();
+        sourceText.LostFocus += (_, _) => UpdatePlaceholder();
         placeholder.Click += (_, _) => sourceText.Focus();
         sourceLanguage.SelectedIndexChanged += async (_, _) => await InputChangedAsync();
         targetLanguage.SelectedIndexChanged += async (_, _) => await InputChangedAsync();
